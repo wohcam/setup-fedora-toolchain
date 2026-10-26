@@ -1,0 +1,80 @@
+name: Set up a Fedora toolchain
+description: Installs dnf packages from a weekly package cache and sets up ccache for CMake, in a Fedora container job
+author: Matthew Beshay
+
+inputs:
+  packages:
+    description: Space-separated dnf packages to install
+    required: true
+  cache-key:
+    description: Prefix that keeps this job's caches apart from other jobs'
+    required: false
+    default: ${{ github.job }}
+  ccache:
+    description: Install ccache and make it CMake's compiler launcher
+    required: false
+    default: "true"
+  ccache-max-size:
+    description: ccache size limit
+    required: false
+    default: 500M
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare cache keys
+      id: prep
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        WITH_CCACHE: ${{ inputs.ccache }}
+        KEY: ${{ inputs.cache-key }}
+      run: |
+        . /etc/os-release
+        if [ "$WITH_CCACHE" = true ]; then PACKAGES="$PACKAGES ccache"; fi
+        echo "packages=$PACKAGES" >> "$GITHUB_OUTPUT"
+        echo "dnf-key=$KEY-dnf-fc$VERSION_ID-$(printf '%s\n' $PACKAGES | sort -u | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+        echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+        echo "keepcache=True" >> /etc/dnf/dnf.conf
+
+    # One cache per package set per ISO week: later runs that week restore it exactly, and the first
+    # run of a new week starts from the previous week's packages and saves a fresh copy.
+    - name: Restore the dnf package cache
+      uses: actions/cache@v4
+      with:
+        path: /var/cache/libdnf5
+        key: ${{ steps.prep.outputs.dnf-key }}-${{ steps.prep.outputs.week }}
+        restore-keys: ${{ steps.prep.outputs.dnf-key }}-
+
+    # Cached metadata is used without refreshing, so a warm cache needs no download. If a cached
+    # package has since left the mirrors, the install fails and is retried with fresh metadata.
+    - name: Install packages
+      shell: bash
+      env:
+        PACKAGES: ${{ steps.prep.outputs.packages }}
+      run: |
+        dnf install --assumeyes --setopt=metadata_expire=-1 $PACKAGES ||
+          dnf install --assumeyes --refresh $PACKAGES
+
+    - name: Restore the ccache store
+      if: inputs.ccache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: /var/cache/ccache
+        key: ${{ inputs.cache-key }}-ccache-${{ github.sha }}
+        restore-keys: ${{ inputs.cache-key }}-ccache-
+
+    - name: Point CMake at ccache
+      if: inputs.ccache == 'true'
+      shell: bash
+      env:
+        MAX_SIZE: ${{ inputs.ccache-max-size }}
+      run: |
+        {
+          echo "CCACHE_DIR=/var/cache/ccache"
+          echo "CCACHE_MAXSIZE=$MAX_SIZE"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+        } >> "$GITHUB_ENV"
+        CCACHE_DIR=/var/cache/ccache ccache --zero-stats

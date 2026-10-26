@@ -1,0 +1,29 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-with-ccache:
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    steps:
+      # The action is used from this checkout, so this checkout has no git and is only the source.
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          packages: cmake gcc-c++ ninja-build
+      - name: Build a tiny CMake project twice; the second build must hit ccache
+        run: |
+          mkdir -p /tmp/p && cd /tmp/p
+          printf 'cmake_minimum_required(VERSION 3.25)\nproject(p CXX)\nadd_executable(p main.cpp)\n' > CMakeLists.txt
+          printf 'int main() { return 0; }\n' > main.cpp
+          cmake -S . -B b1 -G Ninja && cmake --build b1
+          cmake -S . -B b2 -G Ninja && cmake --build b2
+          ccache --print-stats | tee stats.txt
+          grep -Eq '^direct_cache_hit\s+[1-9]|^preprocessed_cache_hit\s+[1-9]' stats.txt
