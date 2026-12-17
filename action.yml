@@ -1,6 +1,6 @@
 name: Set up a Fedora toolchain
 description: Installs dnf packages from a weekly package cache and sets up ccache for CMake, in a Fedora container job
-author: Matthew Beshay
+author: wohcam
 
 inputs:
   packages:
@@ -40,7 +40,7 @@ runs:
     # One cache per package set per ISO week: later runs that week restore it exactly, and the first
     # run of a new week starts from the previous week's packages and saves a fresh copy.
     - name: Restore the dnf package cache
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: /var/cache/libdnf5
         key: ${{ steps.prep.outputs.dnf-key }}-${{ steps.prep.outputs.week }}
@@ -58,7 +58,7 @@ runs:
 
     - name: Restore the ccache store
       if: inputs.ccache == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: /var/cache/ccache
         key: ${{ inputs.cache-key }}-ccache-${{ github.sha }}
